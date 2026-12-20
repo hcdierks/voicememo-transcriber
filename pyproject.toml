@@ -14,6 +14,7 @@ license-files = ["LICENSE"]
 [project.optional-dependencies]
 core = [
     "numpy>=2.4.6",
+    "scipy>=1.14",
     "typer>=0.27.1",
 ]
 ml = [
@@ -31,6 +32,9 @@ vmt = "vmt.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+vmt = ["*.swift"]
 
 [tool.ruff]
 line-length = 100

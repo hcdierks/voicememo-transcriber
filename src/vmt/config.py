@@ -24,6 +24,7 @@ class Config:
     similarity_threshold: float
     hf_token: str | None
     viewer_port: int
+    locale: str = "en-US"
 
     @property
     def manifest_path(self) -> Path:
@@ -32,6 +33,14 @@ class Config:
     @property
     def transcripts_dir(self) -> Path:
         return self.data_dir / "transcripts"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+    @property
+    def bin_dir(self) -> Path:
+        return self.data_dir / "bin"
 
     @property
     def speakers_dir(self) -> Path:
@@ -72,6 +81,7 @@ def load_config(repo_root: Path | None = None) -> Config:
     )
     hf_token = os.environ.get("HF_TOKEN", toml_cfg.get("hf_token"))
     viewer_port = int(os.environ.get("VMT_VIEWER_PORT", toml_cfg.get("viewer_port", 8743)))
+    locale = os.environ.get("VMT_LOCALE", toml_cfg.get("locale", "en-US"))
 
     return Config(
         data_dir=data_dir,
@@ -80,4 +90,5 @@ def load_config(repo_root: Path | None = None) -> Config:
         similarity_threshold=similarity_threshold,
         hf_token=hf_token,
         viewer_port=viewer_port,
+        locale=locale,
     )

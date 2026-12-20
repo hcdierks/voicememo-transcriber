@@ -39,6 +39,9 @@ Conversations are recorded on iPhone via Voice Memos and synced to this Mac. The
 - NFR3: The tool must not modify or delete the original Voice Memos recordings.
 - NFR4: Processing must be resumable/interruptible without corrupting the manifest or partially-written transcripts.
 
+- Speed (#67): with the default `apple` engine, a 90-minute recording is processed in about 2 minutes or less on an M3 MacBook Air (measured 2026-12-20: 107 min of audio transcribed in 115 s; voiceprints add about 2 s per 10 minutes).
+- Progress (#68): `vmt process` prints exactly one terminal line per recording (`[i/n] name — m:ss`, or `FAILED after m:ss (see log)`) plus a start and a summary line; all other output goes to a per-run log in `data/logs/`. One failed recording does not stop the run; the exit code is 1 if any failed.
+
 ## Constraints / external dependencies
 
 - Requires macOS Full Disk Access granted to the terminal/host process, to read `~/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings`.
