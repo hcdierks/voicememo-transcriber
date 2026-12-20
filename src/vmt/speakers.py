@@ -199,3 +199,31 @@ def extract_embedding(audio_path: Path, start: float, end: float, hf_token: str 
     start = min(start, end)
 
     return np.asarray(inference.crop(file, PyannoteSegment(start, end))).reshape(-1)
+
+
+MIN_EMBEDDING_SECONDS = 0.5
+
+
+def extract_embeddings(
+    audio_path: Path, spans: list[tuple[float, float]], hf_token: str | None
+) -> np.ndarray:
+    """One voiceprint per (start, end) span, decoding the audio only once.
+
+    Spans shorter than MIN_EMBEDDING_SECONDS are widened to that length (the
+    model needs some audio) and every span is clamped to the recording. Runs on
+    the CPU: on Apple's MPS backend this model was ~40x slower when measured.
+    """
+    from pyannote.audio import Inference
+    from pyannote.core import Segment as PyannoteSegment
+
+    inference = Inference(_get_embedding_model(hf_token), window="whole")
+    file = _load_waveform(audio_path)
+    duration = file["waveform"].shape[-1] / file["sample_rate"]
+    last = duration - (1 / file["sample_rate"])
+
+    vectors = []
+    for start, end in spans:
+        end = min(max(end, start + MIN_EMBEDDING_SECONDS), last)
+        start = max(0.0, min(start, end - MIN_EMBEDDING_SECONDS))
+        vectors.append(np.asarray(inference.crop(file, PyannoteSegment(start, end))).reshape(-1))
+    return np.stack(vectors) if vectors else np.zeros((0, 0))

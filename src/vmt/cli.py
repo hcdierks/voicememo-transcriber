@@ -11,10 +11,12 @@ import typer
 
 from vmt.config import load_config
 from vmt.discovery import Recording, find_recordings, hash_file, is_valid_recording_id
+from vmt.engines import apple_engine, whisperx_engine
 from vmt.manifest import Manifest
 from vmt.output import read_transcript, rewrite_transcript, write_transcript
+from vmt.progress import format_duration, output_to_log, run_batch
 from vmt.review import apply_rename_and_enroll, list_aliases, sample_line
-from vmt.speakers import SpeakerRegistry, extract_embedding, resolve_speakers
+from vmt.speakers import SpeakerRegistry
 from vmt.webserver import HEALTHZ_BODY
 
 app = typer.Typer(help="Local transcription and speaker diarization for Voice Memos.")
@@ -42,13 +44,29 @@ def scan() -> None:
         typer.echo(f"{rec.recording_id[:12]}  {rec.filename}")
 
 
+ENGINES = {"apple": apple_engine, "whisperx": whisperx_engine}
+
+
 @app.command()
 def process(
     file: Path = typer.Option(  # noqa: B008 -- required pattern for Typer options
         None, "--file", help="Process a single recording instead of all new ones."
     ),
+    engine: str = typer.Option(
+        "apple", "--engine", help="apple (fast, on-device, macOS 26+) or whisperx (slow)."
+    ),
+    locale: str = typer.Option(
+        None, "--locale", help="Speech locale for the apple engine, e.g. en-US or de-DE."
+    ),
 ) -> None:
-    """Transcribe, diarize, and identify speakers in unprocessed recordings."""
+    """Transcribe, diarize, and identify speakers in unprocessed recordings.
+
+    The terminal shows one line per recording; everything else goes to a log
+    file under data/logs/.
+    """
+    if engine not in ENGINES:
+        typer.echo(f"Unknown engine {engine!r}; choose from: {', '.join(ENGINES)}", err=True)
+        raise typer.Exit(code=2)
     config = load_config()
     manifest = Manifest(config.manifest_path)
     registry = SpeakerRegistry(config.registry_path, config.embeddings_dir)
@@ -66,26 +84,12 @@ def process(
         typer.echo("No new recordings.")
         return
 
-    from vmt.transcribe import transcribe_and_diarize
+    run_engine = ENGINES[engine]
+    speech_locale = locale or config.locale
 
-    for rec in targets:
-        typer.echo(f"Processing {rec.filename}...")
-        raw_segments = transcribe_and_diarize(rec.path, config.whisper_model, config.hf_token)
-
-        embeddings_by_local_speaker = {}
-        for local_speaker in {s.local_speaker for s in raw_segments}:
-            longest = max(
-                (s for s in raw_segments if s.local_speaker == local_speaker),
-                key=lambda s: s.end - s.start,
-            )
-            embeddings_by_local_speaker[local_speaker] = extract_embedding(
-                rec.path, longest.start, longest.end, config.hf_token
-            )
-
-        segments = resolve_speakers(
-            raw_segments, embeddings_by_local_speaker, registry, config.similarity_threshold
-        )
-
+    def process_one(rec: Recording) -> None:
+        print(f"=== {rec.filename} ({rec.recording_id})", flush=True)
+        segments = run_engine(rec.path, config, registry, speech_locale)
         json_path, md_path = write_transcript(
             recording_id=rec.recording_id,
             source_file=rec.filename,
@@ -94,7 +98,19 @@ def process(
             transcripts_dir=config.transcripts_dir,
         )
         manifest.mark_processed(rec.recording_id, rec.path, json_path, md_path)
-        typer.echo(f"  -> {md_path}")
+        print(f"    -> {md_path}", flush=True)
+
+    log_path = config.logs_dir / f"process-{datetime.now().astimezone().strftime('%Y%m%d-%H%M%S')}.log"
+    typer.echo(f"{len(targets)} recordings to process ({engine} engine). Log: {log_path}")
+    started = time.monotonic()
+    with output_to_log(log_path) as terminal:
+        failed = run_batch(targets, lambda r: r.path.stem, process_one, terminal)
+    done = len(targets) - len(failed)
+    typer.echo(
+        f"Finished: {done} done, {len(failed)} failed in {format_duration(time.monotonic() - started)}."
+    )
+    if failed:
+        raise typer.Exit(code=1)
 
 
 @app.command()

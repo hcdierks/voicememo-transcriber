@@ -69,21 +69,34 @@ Lists Voice Memos not yet in the local manifest, e.g.:
 ### 2. Process them
 
 ```
-vmt process                # transcribe + diarize every unprocessed recording
-vmt process --file PATH    # or just one, by path
+vmt process                         # every unprocessed recording
+vmt process --file PATH             # or just one, by path
+VMT_RECORDINGS_DIR=~/VoMe vmt process   # recordings exported to a folder
 ```
-This is CPU-bound and slow — on a CPU-only Mac, expect roughly **2x real-time**
-per recording (a 10-minute memo takes ~20 minutes) with the default `small`
-Whisper model. Safe to interrupt (Ctrl-C): already-completed recordings are
-marked processed in the manifest and won't be redone; re-run the same command
-to pick up where you left off. For a large backlog, consider running it in
-the background/overnight, e.g.:
+The terminal shows one line per recording, with a counter and how long that
+recording took, and a summary at the end:
 ```
-nohup vmt process > process.log 2>&1 &
+53 recordings to process (apple engine). Log: data/logs/process-20261220-134248.log
+[1/53] 2026-07-10 8825 Wilde Ave SE 3 — 0:41
+[2/53] 2026-07-11 New Recording 4 — FAILED after 0:03 (see log)
+...
+Finished: 52 done, 1 failed in 1:12:09.
 ```
-then check progress with `tail -f process.log` or `vmt scan` (shrinking list
-= progress). Switching `whisper_model` to `base` or `tiny` in
-`~/.config/vmt/config.toml` trades accuracy for speed if the backlog is large.
+Everything else (model loading, library warnings, error tracebacks) goes to
+the log file under `data/logs/`. A recording that fails is not marked
+processed; the run carries on with the next one and exits with code 1. Safe to
+interrupt (Ctrl-C): re-run the same command to pick up where you left off.
+
+**Engines.** The default `apple` engine uses Apple's on-device speech
+recognition (macOS 26 or later, Xcode command-line tools for `swiftc`): a
+90-minute recording takes about 1.5–2 minutes on an M3 MacBook Air. Speakers
+come from one voiceprint per sentence, grouped into voices and matched against
+the registry. The first run compiles a small Swift helper
+(`src/vmt/apple_stt.swift`) into `data/bin/`, and macOS may download its
+speech model once. Pick the language with `--locale` (default `en-US`, e.g.
+`--locale de-DE`). `--engine whisperx` runs the original whisperx + pyannote
+pipeline: about real time on a CPU-only Mac, with automatic language
+detection.
 
 Output lands at `data/transcripts/<recording_id>.json` and `.md` — the
 `.md` is the one to just read; the `.json` is for scripting against. The
@@ -154,6 +167,7 @@ data_dir = "/path/to/data"
 recordings_dir = "/path/to/voice/memos"
 whisper_model = "small"          # tiny|base|small|medium|large-v3
 similarity_threshold = 0.75      # cosine similarity for speaker matching
+locale = "en-US"                 # apple engine speech locale (VMT_LOCALE)
 hf_token = "hf_..."
 ```
 
@@ -166,7 +180,8 @@ pytest
 ```
 
 CI runs lint + the unit test suite (manifest, discovery, speaker-matching
-math, output formatting, review logic) on every push — see
+math, voice clustering, Apple helper wrapper, progress/log output, output
+formatting, review logic) on every push — see
 [`docs/test-plan.md`](docs/test-plan.md) for what is and isn't covered by
 automated tests, and why.
 
