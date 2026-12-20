@@ -40,7 +40,7 @@ Conversations are recorded on iPhone via Voice Memos and synced to this Mac. The
 - NFR4: Processing must be resumable/interruptible without corrupting the manifest or partially-written transcripts.
 
 - Speed (#67): with the default `apple` engine, a 90-minute recording is processed in about 2 minutes or less on an M3 MacBook Air (measured 2026-12-20: 107 min of audio transcribed in 115 s; voiceprints add about 2 s per 10 minutes).
-- Progress (#68): `vmt process` prints exactly one terminal line per recording (`[i/n] name — m:ss`, or `FAILED after m:ss (see log)`) plus a start and a summary line; all other output goes to a per-run log in `data/logs/`. One failed recording does not stop the run; the exit code is 1 if any failed.
+- Progress (#68): `vmt process` prints exactly one terminal line per recording (`[i/n] name — m:ss`, or `FAILED after m:ss (see log)`) plus a start and a summary line; while a recording runs, its line is a live 0–100% bar redrawn in place (#70; apple engine: speech recognition is the first 80%, voiceprints the rest); all other output goes to a per-run log in `data/logs/`. One failed recording does not stop the run; the exit code is 1 if any failed.
 
 ## Constraints / external dependencies
 

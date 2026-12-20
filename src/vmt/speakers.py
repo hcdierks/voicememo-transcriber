@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -205,7 +206,10 @@ MIN_EMBEDDING_SECONDS = 0.5
 
 
 def extract_embeddings(
-    audio_path: Path, spans: list[tuple[float, float]], hf_token: str | None
+    audio_path: Path,
+    spans: list[tuple[float, float]],
+    hf_token: str | None,
+    on_progress: Callable[[float], None] | None = None,
 ) -> np.ndarray:
     """One voiceprint per (start, end) span, decoding the audio only once.
 
@@ -226,4 +230,6 @@ def extract_embeddings(
         end = min(max(end, start + MIN_EMBEDDING_SECONDS), last)
         start = max(0.0, min(start, end - MIN_EMBEDDING_SECONDS))
         vectors.append(np.asarray(inference.crop(file, PyannoteSegment(start, end))).reshape(-1))
+        if on_progress is not None:
+            on_progress(len(vectors) / len(spans))
     return np.stack(vectors) if vectors else np.zeros((0, 0))

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `vmt process` shows a live 0–100% progress bar for each recording, replaced by the `[i/n] name — m:ss` line when it finishes (#70).
 - New default `apple` engine for `vmt process`: Apple on-device speech recognition plus per-sentence voiceprint clustering, about 40x faster than whisperx on CPU (#67). `--engine whisperx` keeps the old pipeline; `--locale` / `VMT_LOCALE` sets the language.
 - `vmt process` now shows `[i/n] name — m:ss` per recording and sends all other output to `data/logs/`; a failed recording no longer stops the run (#68).
 - Repo-maturity pass ahead of making the repository public: added `LICENSE`
