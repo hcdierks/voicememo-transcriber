@@ -87,9 +87,9 @@ def process(
     run_engine = ENGINES[engine]
     speech_locale = locale or config.locale
 
-    def process_one(rec: Recording) -> None:
+    def process_one(rec: Recording, on_progress) -> None:
         print(f"=== {rec.filename} ({rec.recording_id})", flush=True)
-        segments = run_engine(rec.path, config, registry, speech_locale)
+        segments = run_engine(rec.path, config, registry, speech_locale, on_progress)
         json_path, md_path = write_transcript(
             recording_id=rec.recording_id,
             source_file=rec.filename,

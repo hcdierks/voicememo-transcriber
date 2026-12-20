@@ -73,8 +73,12 @@ vmt process                         # every unprocessed recording
 vmt process --file PATH             # or just one, by path
 VMT_RECORDINGS_DIR=~/VoMe vmt process   # recordings exported to a folder
 ```
-The terminal shows one line per recording, with a counter and how long that
-recording took, and a summary at the end:
+While a recording is processed, its line is a live progress bar:
+```
+[3/53] 2026-07-11 New Recording 4  [##########----------]  50%
+```
+When it finishes, the bar is replaced by a counter and how long that recording
+took, and a summary follows at the end:
 ```
 53 recordings to process (apple engine). Log: data/logs/process-20261220-134248.log
 [1/53] 2026-07-10 8825 Wilde Ave SE 3 — 0:41
@@ -96,7 +100,8 @@ the registry. The first run compiles a small Swift helper
 speech model once. Pick the language with `--locale` (default `en-US`, e.g.
 `--locale de-DE`). `--engine whisperx` runs the original whisperx + pyannote
 pipeline: about real time on a CPU-only Mac, with automatic language
-detection.
+detection; it cannot report progress, so its bar stays at 0% until each
+recording is done.
 
 Output lands at `data/transcripts/<recording_id>.json` and `.md` — the
 `.md` is the one to just read; the `.json` is for scripting against. The

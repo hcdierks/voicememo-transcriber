@@ -36,8 +36,9 @@ def test_apple_engine_is_default_and_progress_lines_reach_the_terminal(tmp_path,
     _env(tmp_path, monkeypatch)
     calls = []
 
-    def fake_engine(path, config, registry, locale):
+    def fake_engine(path, config, registry, locale, on_progress):
         calls.append((path.name, locale))
+        on_progress(0.5)
         print("noisy library output")
         return [Segment(0.0, 1.0, "Speaker 1", f"hello from {path.stem}")]
 
@@ -47,6 +48,7 @@ def test_apple_engine_is_default_and_progress_lines_reach_the_terminal(tmp_path,
     assert calls == [("a.m4a", "de-DE"), ("b.m4a", "de-DE")]
     out = capfd.readouterr().out + result.output
     assert "[1/2] a — " in out and "[2/2] b — " in out
+    assert "[1/2] a  [##########----------]  50%" in out
     assert "2 done, 0 failed" in out
     assert "noisy library output" not in out
     log = next((tmp_path / "data" / "logs").glob("process-*.log")).read_text()
@@ -57,7 +59,7 @@ def test_apple_engine_is_default_and_progress_lines_reach_the_terminal(tmp_path,
 def test_failed_recording_is_not_marked_and_run_continues_with_exit_1(tmp_path, monkeypatch, capfd):
     _env(tmp_path, monkeypatch)
 
-    def flaky(path, config, registry, locale):
+    def flaky(path, config, registry, locale, on_progress):
         if path.name == "a.m4a":
             raise RuntimeError("cannot decode")
         return []

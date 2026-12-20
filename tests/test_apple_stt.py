@@ -65,36 +65,6 @@ def test_compile_failure_raises_with_compiler_output(tmp_path):
     assert not any(tmp_path.iterdir()) or not list(tmp_path.glob("vmt-apple-stt-*"))
 
 
-def test_transcribe_parses_helper_json(tmp_path):
-    out = json.dumps([{"start": 0.5, "end": 2.0, "text": " Hello there. "}])
-    with (
-        patch("vmt.apple_stt.ensure_helper", return_value=Path("/bin/helper")),
-        patch("vmt.apple_stt.subprocess.run", return_value=_completed(0, stdout=out)) as run,
-    ):
-        spans = transcribe(Path("/r/a.m4a"), "de-DE", tmp_path)
-    assert spans == [Span(start=0.5, end=2.0, text="Hello there.")]
-    assert run.call_args.args[0] == ["/bin/helper", "/r/a.m4a", "de-DE"]
-
-
-def test_transcribe_drops_empty_text(tmp_path):
-    out = json.dumps([{"start": 0, "end": 1, "text": "  "}])
-    with (
-        patch("vmt.apple_stt.ensure_helper", return_value=Path("/bin/helper")),
-        patch("vmt.apple_stt.subprocess.run", return_value=_completed(0, stdout=out)),
-    ):
-        assert transcribe(Path("/r/a.m4a"), "en-US", tmp_path) == []
-
-
-def test_transcribe_helper_failure_raises_with_its_message(tmp_path):
-    with (
-        patch("vmt.apple_stt.ensure_helper", return_value=Path("/bin/helper")),
-        patch("vmt.apple_stt.subprocess.run",
-              return_value=_completed(3, stderr="locale xx-XX is not supported")),
-        pytest.raises(AppleSTTError, match="xx-XX"),
-    ):
-        transcribe(Path("/r/a.m4a"), "xx-XX", tmp_path)
-
-
 def _macos_major() -> int:
     v = platform.mac_ver()[0]
     return int(v.split(".")[0]) if v else 0
@@ -112,3 +82,61 @@ def test_integration_helper_builds_and_reads_audio(tmp_path):
                             timeout=600, check=False)
     assert result.returncode == 0, result.stderr
     assert isinstance(json.loads(result.stdout), list)
+
+
+def _fake_helper(tmp_path: Path, stderr_lines: list[str], stdout: str, code: int = 0) -> Path:
+    """A stand-in for the compiled helper: a real process that streams stderr."""
+    script = tmp_path / "fake-helper"
+    body = "".join(f"echo {json.dumps(line)} >&2\n" for line in stderr_lines)
+    script.write_text(f"#!/bin/sh\n{body}cat <<'JSON'\n{stdout}\nJSON\nexit {code}\n")
+    script.chmod(0o755)
+    return script
+
+
+def test_transcribe_streams_progress_and_logs_other_helper_output(tmp_path, capsys):
+    big = json.dumps([{"start": i, "end": i + 1, "text": "word " * 20} for i in range(2000)])
+    helper = _fake_helper(tmp_path, ["vmt-progress 0.25", "downloading speech model",
+                                     "vmt-progress 0.75"], big)
+    seen = []
+    with patch("vmt.apple_stt.ensure_helper", return_value=helper):
+        spans = transcribe(Path("/r/a.m4a"), "en-US", tmp_path, on_progress=seen.append)
+    assert seen == [0.25, 0.75]
+    assert len(spans) == 2000
+    err = capsys.readouterr().err
+    assert "downloading speech model" in err and "vmt-progress" not in err
+
+
+def test_transcribe_without_progress_callback_still_works(tmp_path):
+    helper = _fake_helper(tmp_path, ["vmt-progress 0.5"], json.dumps([]))
+    with patch("vmt.apple_stt.ensure_helper", return_value=helper):
+        assert transcribe(Path("/r/a.m4a"), "en-US", tmp_path) == []
+
+
+def test_streamed_helper_failure_raises_with_its_message(tmp_path):
+    helper = _fake_helper(tmp_path, ["vmt-progress 0.1", "cannot transcribe: bad file"], "", 1)
+    with (
+        patch("vmt.apple_stt.ensure_helper", return_value=helper),
+        pytest.raises(AppleSTTError, match="bad file"),
+    ):
+        transcribe(Path("/r/a.m4a"), "en-US", tmp_path)
+
+
+def test_malformed_progress_line_is_treated_as_log_output(tmp_path, capsys):
+    helper = _fake_helper(tmp_path, ["vmt-progress soon"], json.dumps([]))
+    seen = []
+    with patch("vmt.apple_stt.ensure_helper", return_value=helper):
+        transcribe(Path("/r/a.m4a"), "en-US", tmp_path, on_progress=seen.append)
+    assert seen == []
+    assert "vmt-progress soon" in capsys.readouterr().err
+
+
+def test_transcribe_passes_audio_and_locale_and_drops_empty_text(tmp_path):
+    out = json.dumps([{"start": 0.5, "end": 2.0, "text": " Hello there. "},
+                      {"start": 2, "end": 3, "text": "  "}])
+    script = tmp_path / "args-helper"
+    script.write_text(f"#!/bin/sh\necho \"$1|$2\" > {tmp_path}/args.txt\ncat <<'JSON'\n{out}\nJSON\n")
+    script.chmod(0o755)
+    with patch("vmt.apple_stt.ensure_helper", return_value=script):
+        spans = transcribe(Path("/r/a.m4a"), "de-DE", tmp_path)
+    assert spans == [Span(start=0.5, end=2.0, text="Hello there.")]
+    assert (tmp_path / "args.txt").read_text().strip() == "/r/a.m4a|de-DE"

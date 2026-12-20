@@ -13,6 +13,9 @@ import os
 import platform
 import shutil
 import subprocess  # nosec B404 -- fixed argv lists only, never shell=True
+import sys
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from vmt.voices import Span
@@ -65,20 +68,53 @@ def ensure_helper(bin_dir: Path) -> Path:
     return helper
 
 
-def transcribe(audio_path: Path, locale: str, bin_dir: Path) -> list[Span]:
-    """Sentences with start/end times, in order, from one recording."""
+PROGRESS_PREFIX = "vmt-progress "
+
+
+def transcribe(
+    audio_path: Path, locale: str, bin_dir: Path, on_progress: Callable[[float], None] | None = None
+) -> list[Span]:
+    """Sentences with start/end times, in order, from one recording.
+
+    The helper reports `vmt-progress <fraction>` lines on stderr while it runs;
+    those go to `on_progress`. Any other stderr line goes to our stderr (the
+    run log). The JSON result goes to a temporary file, so a long transcript
+    can never fill a pipe while we are still reading progress.
+    """
     helper = ensure_helper(bin_dir)
-    result = subprocess.run(  # nosec B603 -- fixed argv: our helper, the audio path, a locale
-        [str(helper), str(audio_path), locale],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise AppleSTTError(result.stderr.strip() or f"helper exited {result.returncode}")
+    other: list[str] = []
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(  # nosec B603 -- fixed argv: our helper, the audio path, a locale
+            [str(helper), str(audio_path), locale],
+            stdout=out,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for line in proc.stderr:
+            line = line.rstrip("\n")
+            fraction = _progress_value(line)
+            if fraction is None:
+                other.append(line)
+                print(line, file=sys.stderr)
+            elif on_progress is not None:
+                on_progress(fraction)
+        code = proc.wait()
+        out.seek(0)
+        raw = out.read().decode()
+    if code != 0:
+        raise AppleSTTError("\n".join(other).strip() or f"helper exited {code}")
     spans = []
-    for item in json.loads(result.stdout):
+    for item in json.loads(raw):
         text = item["text"].strip()
         if text:
             spans.append(Span(start=float(item["start"]), end=float(item["end"]), text=text))
     return spans
+
+
+def _progress_value(line: str) -> float | None:
+    if not line.startswith(PROGRESS_PREFIX):
+        return None
+    try:
+        return float(line[len(PROGRESS_PREFIX):])
+    except ValueError:
+        return None
